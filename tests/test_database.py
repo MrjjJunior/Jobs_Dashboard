@@ -1,9 +1,20 @@
 import sys
 import os
+import tempfile
 import unittest
 import uuid
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+# Tests must never touch a real PostgreSQL database configured in .env.
+# Empty strings take precedence over .env (python-dotenv does not override).
+os.environ["DATABASE_URL"] = ""
+os.environ["POSTGRES_URL"] = ""
+os.environ["POSTGRES_DATABASE_URL"] = ""
+os.environ.setdefault(
+    "DATABASE_PATH",
+    os.path.join(tempfile.gettempdir(), "jobs_dashboard_test.db"),
+)
 
 from backend import database as db
 from backend.models import (

@@ -16,7 +16,7 @@ A full-stack career management dashboard, ATS keyword match calculator, and AI-a
 Jobs_Dashboard/
 ├── backend/                  # Python FastAPI Backend
 │   ├── main.py               # FastAPI entrypoint, middleware, routes
-│   ├── database.py           # SQLite database persistence & CRUD operations
+│   ├── database.py           # PostgreSQL/SQLite persistence & CRUD operations
 │   ├── models.py             # Pydantic data schemas & validation models
 │   ├── routers/              # Modular REST API route handlers
 │   │   ├── jobs.py           # /api/jobs (CRUD, batch operations, stage moves)
@@ -46,6 +46,8 @@ Jobs_Dashboard/
 ## 🚀 Quick Start
 
 ### 1. Install Dependencies
+
+> Requires Python 3.10+ (Render uses 3.12) and Node.js 20+ (Render uses 22).
 
 **Python Backend:**
 ```bash
@@ -93,6 +95,14 @@ python scripts/migrate_sqlite_to_postgres.py --dry-run
 python scripts/migrate_sqlite_to_postgres.py
 ```
 
+To migrate your local SQLite data into a deployed Render Postgres instance, use its **External Database URL**:
+
+```bash
+python scripts/migrate_sqlite_to_postgres.py \
+  --sqlite-path backend/jobs_dashboard.db \
+  --postgres-url "postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require"
+```
+
 ### 3. Run the System
 
 **Terminal 1 — Python Backend:**
@@ -110,24 +120,84 @@ npm run dev
 
 ---
 
-## 🚢 Production Deployment
+## 🚢 Deploying to Render
 
-### Build the frontend
-```bash
-npm run build
-```
+This repo includes a [`render.yaml`](render.yaml) Blueprint that provisions everything in one sync:
+
+1. A **Render Postgres** database (`jobs-dashboard-db`)
+2. A **FastAPI web service** (`jobs-dashboard-api`)
+3. A **static site** for the React frontend (`jobs-dashboard-web`)
+
+The frontend automatically receives the backend URL through Render's `fromService` reference. The backend accepts `*.onrender.com` origins on Render, so the default static-site URL works without extra CORS configuration.
+
+### One-click Blueprint deploy
+
+1. Push this repository to GitHub/GitLab.
+2. In the [Render Dashboard](https://dashboard.render.com), choose **New → Blueprint**.
+3. Select the repository. Render detects `render.yaml`.
+4. When prompted, provide:
+   - `GEMINI_API_KEY` (optional — AI features fall back to templates/rules without it)
+   - `OPENAI_API_KEY` (optional)
+5. Click **Apply**. Render builds the backend and frontend, creates the database, and starts both services.
+
+After the first deploy:
+
+| Service | URL |
+|---|---|
+| Frontend | `https://jobs-dashboard-web.onrender.com` |
+| API | `https://jobs-dashboard-api.onrender.com` |
+| Health check | `https://jobs-dashboard-api.onrender.com/api/health` |
+| API docs | `https://jobs-dashboard-api.onrender.com/docs` |
+
+### Deploying manually (without the Blueprint)
+
+Create the services in the Render Dashboard with these settings:
+
+**Web service (backend)**
+- Runtime: **Python**
+- Build command: `pip install -r requirements.txt`
+- Start command: `uvicorn backend.main:app --host 0.0.0.0 --port $PORT --proxy-headers`
+- Health check path: `/api/health`
+- Environment variables:
+  - `DATABASE_URL` — Render Postgres **Internal Database URL** (or a Neon/Supabase URL)
+  - `CORS_ORIGINS` — your frontend URL, e.g. `https://your-frontend.onrender.com`
+  - `PYTHON_VERSION` — `3.12.7`
+  - `GEMINI_API_KEY` — optional
+
+**Static site (frontend)**
+- Build command: `npm ci --include=dev && npm run build`
+- Publish directory: `dist`
+- Environment variable:
+  - `VITE_API_URL` — your backend URL, e.g. `https://your-api.onrender.com`
+- Rewrite rule: `/*` → `/index.html`
 
 ### Environment Variables
+
 | Variable | Description | Default |
 |---|---|---|
-| `GEMINI_API_KEY` | Gemini AI API key for AI features | Required |
-| `APP_URL` | Production URL of the deployed app | Required |
-| `CORS_ORIGINS` | Comma-separated allowed origins | `http://localhost:5173` |
+| `DATABASE_URL` | PostgreSQL connection string. Required in production. | SQLite fallback (`backend/jobs_dashboard.db`) |
+| `DATABASE_PATH` | SQLite file path (only when `DATABASE_URL` is unset) | `backend/jobs_dashboard.db` |
+| `CORS_ORIGINS` | Comma-separated allowed frontend origins | `http://localhost:5173` |
+| `CORS_ORIGIN_REGEX` | Optional regex for extra allowed origins (e.g. preview URLs) | empty |
+| `VITE_API_URL` | Backend URL baked into the frontend build | empty (Vite dev proxy) |
+| `GEMINI_API_KEY` | Gemini API key for AI-powered features | optional |
+| `OPENAI_API_KEY` | Alternative AI provider | optional |
+| `DB_POOL_MAX_SIZE` | PostgreSQL connection pool size | `15` (Blueprint sets `5`) |
 
-### Run the backend
-```bash
-uvicorn backend.main:app --host 0.0.0.0 --port 8000
-```
+### Render notes
+
+- The **free** web service spins down after inactivity, so the first request after idle can take ~30–60 seconds.
+- Render's free Postgres plan has limited storage/retention; upgrade the plan for production use.
+- If you add a custom domain for the frontend, set `CORS_ORIGINS` on the backend to that exact origin (e.g. `https://jobs.example.com`).
+- Run locally with PostgreSQL using `docker compose up -d`, then set `DATABASE_URL="postgresql://postgres:postgres@localhost:5432/jobs_dashboard"`.
+- Build the frontend locally with:
+  ```bash
+  VITE_API_URL="http://localhost:8000" npm run build
+  ```
+- Run the backend locally in production mode with:
+  ```bash
+  uvicorn backend.main:app --host 0.0.0.0 --port 8000 --proxy-headers
+  ```
 
 ---
 

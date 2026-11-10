@@ -1,14 +1,30 @@
 import sys
 import os
+import tempfile
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+# Tests must never touch a real PostgreSQL database configured in .env.
+# Empty strings take precedence over .env (python-dotenv does not override).
+os.environ["DATABASE_URL"] = ""
+os.environ["POSTGRES_URL"] = ""
+os.environ["POSTGRES_DATABASE_URL"] = ""
+os.environ.setdefault(
+    "DATABASE_PATH",
+    os.path.join(tempfile.gettempdir(), "jobs_dashboard_test.db"),
+)
 
 import unittest
 from fastapi.testclient import TestClient
+from backend import database as db
 from backend.main import app
 from backend.services.job_importer import validate_and_sanitize_url, parse_json_ld, extract_location_from_jsonld, extract_salary_from_jsonld
 from bs4 import BeautifulSoup
 
 
+# TestClient only runs the FastAPI lifespan (and therefore init_db) when used
+# as a context manager, so initialise the schema explicitly for module-level use.
+db.init_db()
 client = TestClient(app)
 
 class TestJobImport(unittest.TestCase):

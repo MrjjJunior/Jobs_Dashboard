@@ -1,0 +1,74 @@
+# Render Blueprint for Jobs Dashboard
+# Docs: https://render.com/docs/blueprint-spec
+#
+# Creates:
+#   1. A free Render Postgres database
+#   2. A FastAPI web service (backend)
+#   3. A static site for the React/Vite frontend
+#
+# The frontend automatically receives the backend's Render URL, and the
+# backend accepts Render origins, so no manual URL/CORS configuration is required.
+
+databases:
+  - name: jobs-dashboard-db
+    databaseName: jobs_dashboard
+    user: jobs_dashboard
+    plan: free
+    region: oregon
+
+services:
+  # ------------------------------------------------------------
+  # Backend API (FastAPI)
+  # ------------------------------------------------------------
+  - type: web
+    name: jobs-dashboard-api
+    runtime: python
+    plan: free
+    region: oregon
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT --proxy-headers
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: DATABASE_URL
+        fromDatabase:
+          name: jobs-dashboard-db
+          property: connectionString
+      - key: DB_POOL_MAX_SIZE
+        value: "5"
+      - key: CORS_ORIGIN_REGEX
+        value: "^https://[a-z0-9-]+\\.onrender\\.com$"
+      # CORS: the regex above accepts all Render static-site/preview origins.
+      # For a custom frontend domain, also set CORS_ORIGINS in the dashboard.
+      # Optional AI providers. Set values in the Render Dashboard when prompted.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+
+  # ------------------------------------------------------------
+  # Frontend (React + Vite static site)
+  # ------------------------------------------------------------
+  - type: web
+    name: jobs-dashboard-web
+    runtime: static
+    buildCommand: npm ci --include=dev && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: VITE_API_URL
+        fromService:
+          type: web
+          name: jobs-dashboard-api
+          envVarKey: RENDER_EXTERNAL_URL
+    routes:
+      # Single-page app fallback (API requests go directly to the backend URL).
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
