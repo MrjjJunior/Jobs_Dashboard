@@ -8,7 +8,8 @@ import {
   ExtractedJobPreview
 } from '../types';
 
-const API_BASE = `${(import.meta.env.VITE_API_URL || '').replace(/\/+$/, '')}/api`;
+const rawApiUrl = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const API_BASE = `${rawApiUrl}/api`;
 
 function getActiveUserId(): string | null {
   try {

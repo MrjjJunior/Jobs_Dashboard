@@ -1,28 +1,11 @@
 import os
-import sys
 from contextlib import asynccontextmanager
-from pathlib import Path
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-
-# Allow running this file directly (e.g. `python3 main.py` from the backend
-# directory): re-import the app through the `backend` package so the relative
-# imports below resolve correctly.
-if __name__ == "__main__" and __package__ in (None, ""):
-    sys.path.insert(0, str(PROJECT_ROOT))
-    import uvicorn
-
-    from backend.main import app
-
-    uvicorn.run(app, host="127.0.0.1", port=8000)
-    raise SystemExit(0)
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
-# Load environment variables (always from the project root .env)
-load_dotenv(PROJECT_ROOT / ".env")
+# Load environment variables
+load_dotenv()
 
 from .database import init_db, close_db, get_db_info
 from .routers import jobs, resumes, profile, ats, ai
@@ -50,32 +33,33 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-# Enable CORS for the React frontend (local dev and deployed static site)
-cors_origins = [
-    origin.strip().rstrip("/")
-    for origin in os.getenv(
-        "CORS_ORIGINS",
-        "http://localhost:5173"
-    ).split(",")
-    if origin.strip()
+# Configure CORS
+# 1. Parse origins from environment variables (stripping whitespace, quotes, trailing slashes)
+env_cors_raw = os.getenv("CORS_ORIGINS") or os.getenv("CORS_ORIGIN") or os.getenv("FRONTEND_URL") or ""
+env_origins = [
+    origin.strip().strip('"\'').rstrip("/")
+    for origin in env_cors_raw.split(",")
+    if origin.strip().strip('"\'')
 ]
 
-# Optional regex for additional allowed origins (e.g. Render preview URLs).
-cors_origin_regex = os.getenv("CORS_ORIGIN_REGEX", "").strip() or None
+# 2. Default allowed origins for local development and known Render frontend
+default_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://localhost:4173",
+    "https://jobs-dashboard-o27p.onrender.com",
+]
 
-# On Render, always accept onrender.com origins as a safe fallback so the
-# static site and preview environments work even before env vars resolve.
-if not cors_origin_regex and os.getenv("RENDER"):
-    cors_origin_regex = r"^https://[a-z0-9-]+\.onrender\.com$"
+# 3. Combine unique origins preserving order
+cors_origins = list(dict.fromkeys(default_origins + env_origins))
 
 print(f"CORS allowed origins: {cors_origins}")
-if cors_origin_regex:
-    print(f"CORS allowed origin regex: {cors_origin_regex}")
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
-    allow_origin_regex=cors_origin_regex,
+    allow_origin_regex=r"^https://.*\.onrender\.com$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -95,6 +79,7 @@ def health_check():
         "status": "online",
         "service": "Jobs Dashboard Python Backend",
         "version": "1.0.0",
+        "allowed_origins": cors_origins,
         "database": get_db_info()
     }
 
